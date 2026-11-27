@@ -1,0 +1,166 @@
+-- =============================================================================
+--  FILE    : dax_measures.txt
+--  PROJECT : Sales Performance Dashboard (Power BI)
+--  PURPOSE : Production-ready DAX measures for the Star Schema model
+--            (FACT_SALES + DIM_DATE, DIM_CUSTOMER, DIM_PRODUCT, DIM_LOCATION,
+--            DIM_SHIP_MODE).
+--
+--  HOW TO USE IN POWER BI DESKTOP:
+--  1. Create a dedicated empty table named "_Measures" (Home -> Enter Data ->
+--     name it "_Measures" -> Load) so all measures stay organized in one place.
+--  2. Right-click "_Measures" -> New Measure -> paste one formula at a time.
+--  3. Format currency measures as Currency ($), percentages as Percentage (0.00%),
+--     and counts as Whole Number with thousands separator (,).
+-- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- 1. CORE FINANCIAL & OPERATIONAL KPIs (Reconciled with Python & Oracle SQL)
+-- -----------------------------------------------------------------------------
+
+-- Total Revenue (USD). Benchmark: $2,297,200.86
+Total Sales =
+SUM(FACT_SALES[SALES])
+
+-- Total Net Profit (USD). Preserves negative-profit rows. Benchmark: $286,397.02
+Total Profit =
+SUM(FACT_SALES[PROFIT])
+
+-- Profit Margin Percentage. Uses DIVIDE() to safely avoid divide-by-zero errors.
+-- Benchmark: 12.47%
+Profit Margin % =
+DIVIDE([Total Profit], [Total Sales], 0)
+
+-- Distinct count of customer orders (not line items). Benchmark: 5,009
+Total Orders =
+DISTINCTCOUNT(FACT_SALES[ORDER_ID])
+
+-- Average revenue per unique order. Benchmark: $458.61
+Average Order Value =
+DIVIDE([Total Sales], [Total Orders], 0)
+
+-- Total units sold across all transactions. Benchmark: 37,873
+Total Quantity =
+SUM(FACT_SALES[QUANTITY])
+
+-- Distinct count of products sold. Benchmark: 1,862
+Total Products =
+DISTINCTCOUNT(FACT_SALES[PRODUCT_KEY])
+
+-- Distinct count of customers. Benchmark: 793
+Total Customers =
+DISTINCTCOUNT(FACT_SALES[CUSTOMER_KEY])
+
+-- Average discount rate applied across line items. Benchmark: 15.62%
+Average Discount % =
+AVERAGE(FACT_SALES[DISCOUNT])
+
+-- -----------------------------------------------------------------------------
+-- 2. TIME INTELLIGENCE & SALES GROWTH MEASURES
+--    Note: Requires DIM_DATE to be marked as a Date Table (FULL_DATE column).
+-- -----------------------------------------------------------------------------
+
+-- Sales in the previous calendar year
+Previous Year Sales =
+CALCULATE(
+    [Total Sales],
+    SAMEPERIODLASTYEAR(DIM_DATE[FULL_DATE])
+)
+
+-- Year-over-Year (YoY) Sales Growth %
+-- Benchmarks: 2016 = -2.83%, 2017 = +29.47%, 2018 = +20.36%
+Sales Growth YoY % =
+DIVIDE(
+    [Total Sales] - [Previous Year Sales],
+    [Previous Year Sales],
+    BLANK()
+)
+
+-- Sales in the previous month (for Month-over-Month trend cards/tooltips)
+Previous Month Sales =
+CALCULATE(
+    [Total Sales],
+    DATEADD(DIM_DATE[FULL_DATE], -1, MONTH)
+)
+
+-- Month-over-Month (MoM) Sales Growth %
+Sales Growth MoM % =
+DIVIDE(
+    [Total Sales] - [Previous Month Sales],
+    [Previous Month Sales],
+    BLANK()
+)
+
+-- Cumulative (Running Total) Sales over time
+Cumulative Sales =
+CALCULATE(
+    [Total Sales],
+    FILTER(
+        ALLSELECTED(DIM_DATE[FULL_DATE]),
+        DIM_DATE[FULL_DATE] <= MAX(DIM_DATE[FULL_DATE])
+    )
+)
+
+-- -----------------------------------------------------------------------------
+-- 3. REGIONAL & CATEGORY CONTRIBUTION MEASURES
+-- -----------------------------------------------------------------------------
+
+-- Total Sales across ALL regions (ignores Region filter for % share calculation)
+All Regions Sales =
+CALCULATE(
+    [Total Sales],
+    ALL(DIM_LOCATION[REGION])
+)
+
+-- Regional Sales Share % (e.g., West = 31.58%, East = 29.55%, Central = 21.82%, South = 17.05%)
+Sales by Region Share % =
+DIVIDE([Total Sales], [All Regions Sales], 0)
+
+-- Explicit Sales by Region helper (useful for comparison cards)
+Sales West =
+CALCULATE([Total Sales], DIM_LOCATION[REGION] = "West")
+
+Sales East =
+CALCULATE([Total Sales], DIM_LOCATION[REGION] = "East")
+
+Sales Central =
+CALCULATE([Total Sales], DIM_LOCATION[REGION] = "Central")
+
+Sales South =
+CALCULATE([Total Sales], DIM_LOCATION[REGION] = "South")
+
+-- Category Sales Share % (ignores Category filter)
+Category Sales Share % =
+DIVIDE(
+    [Total Sales],
+    CALCULATE([Total Sales], ALL(DIM_PRODUCT[CATEGORY])),
+    0
+)
+
+-- -----------------------------------------------------------------------------
+-- 4. DISCOUNT PARADOX & RETURNS MEASURES
+-- -----------------------------------------------------------------------------
+
+-- Count of loss-making line items (Profit < 0). Benchmark: 1,871
+Loss-Making Transactions =
+CALCULATE(
+    COUNTROWS(FACT_SALES),
+    FACT_SALES[PROFIT] < 0
+)
+
+-- Total dollar loss from unprofitable transactions
+Total Loss Amount =
+CALCULATE(
+    [Total Profit],
+    FACT_SALES[PROFIT] < 0
+)
+
+-- Unique returned orders. Benchmark: 296
+Returned Orders =
+CALCULATE(
+    [Total Orders],
+    FACT_SALES[IS_RETURNED] = 1
+)
+
+-- Return Rate % (Returned Orders / Total Orders). Benchmark: 5.91%
+Return Rate % =
+DIVIDE([Returned Orders], [Total Orders], 0)
